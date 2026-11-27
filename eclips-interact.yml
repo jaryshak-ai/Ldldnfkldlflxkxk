@@ -1,0 +1,2820 @@
+name: Build EclipsInteract
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Create project files
+        run: |
+          set -e
+          mkdir -p eclips-interact
+          cd eclips-interact
+          cat > pom.xml <<'ECLIPS_EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <project xmlns="http://maven.apache.org/POM/4.0.0"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+              <modelVersion>4.0.0</modelVersion>
+
+              <groupId>ru.eclips</groupId>
+              <artifactId>EclipsInteract</artifactId>
+              <version>1.0.0</version>
+              <packaging>jar</packaging>
+
+              <properties>
+                  <maven.compiler.source>17</maven.compiler.source>
+                  <maven.compiler.target>17</maven.compiler.target>
+                  <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+              </properties>
+
+              <repositories>
+                  <repository>
+                      <id>lanink</id>
+                      <url>https://repo.lanink.cn/repository/maven-public/</url>
+                  </repository>
+              </repositories>
+
+              <dependencies>
+                  <dependency>
+                      <groupId>cn.nukkit</groupId>
+                      <artifactId>Nukkit</artifactId>
+                      <version>MOT-SNAPSHOT</version>
+                      <scope>provided</scope>
+                  </dependency>
+              </dependencies>
+
+              <build>
+                  <finalName>EclipsInteract</finalName>
+                  <plugins>
+                      <plugin>
+                          <groupId>org.apache.maven.plugins</groupId>
+                          <artifactId>maven-compiler-plugin</artifactId>
+                          <version>3.11.0</version>
+                          <configuration>
+                              <release>17</release>
+                              <encoding>UTF-8</encoding>
+                          </configuration>
+                      </plugin>
+                  </plugins>
+              </build>
+          </project>
+          ECLIPS_EOF
+          mkdir -p src/main/resources
+          cat > src/main/resources/plugin.yml <<'ECLIPS_EOF'
+          name: EclipsInteract
+          main: ru.eclips.interact.InteractPlugin
+          version: "1.0.0"
+          api: ["1.0.0"]
+          author: Eclips
+          description: "Меню взаимодействия с игроком: сообщение, друзья, обмен, монеты, клипсы, клан"
+          softdepend: [TpCoins, EclipsClips, EclipsClipItems, EclipsFriends, EclipsClans]
+          commands:
+            r:
+              description: "Ответить на личное сообщение"
+              usage: "/r <текст>"
+              permission: eclipsinteract.use
+            pmenu:
+              description: "Открыть меню взаимодействия с игроком рядом"
+              usage: "/pmenu <ник>"
+              permission: eclipsinteract.use
+          permissions:
+            eclipsinteract.use:
+              description: "Пользоваться меню взаимодействия"
+              default: true
+          ECLIPS_EOF
+          mkdir -p src/main/resources
+          cat > src/main/resources/config.yml <<'ECLIPS_EOF'
+          # ============================================================
+          #  EclipsInteract: меню взаимодействия с игроком
+          # ============================================================
+
+          interaction:
+            # Дальность (в блоках), на которой можно выбрать игрока
+            distance: 5.0
+            # Показывать кнопку «Взаимодействие», когда вы присели и смотрите на игрока
+            hint-enabled: true
+            # Текст кнопки-подсказки (появляется там, где в ваниле кнопка «сесть»)
+            hint-text: "Взаимодействие"
+            # Как часто проверять, на кого смотрит присевший игрок (в тиках, 20 тиков = 1 сек)
+            hint-interval-ticks: 5
+            # Чувствительность наведения: чем ближе к 1, тем точнее надо целиться (0.5 - 0.999)
+            hint-sensitivity: 0.95
+            # Открывать меню, если присесть и ударить/тапнуть по игроку
+            sneak-hit-opens: true
+            # Защита PvP: если игроки били друг друга недавно (секунд), меню при ударе в приседе не открывается
+            combat-guard-seconds: 5
+            # Задержка перед показом любой формы (в тиках, 20 тиков = 1 сек), чтобы формы не конфликтовали
+            form-open-delay-ticks: 5
+            # Пауза между открытиями меню (мс), защита от двойных нажатий
+            menu-cooldown-ms: 400
+            # Миры (названия), где меню отключено
+            disabled-worlds: []
+            # Ники игроков, которых нельзя выбрать в меню (например, скрытые админы)
+            hidden-players: []
+
+          messages:
+            # Максимальная длина личного сообщения
+            max-length: 200
+            # Пауза между сообщениями одного игрока (секунд)
+            cooldown-seconds: 3
+            # Писать личные сообщения в консоль (для модерации)
+            log-to-console: false
+
+          trade:
+            # Размер окна обмена: 27 (по 9 слотов с каждой стороны) или 54 (по 18 слотов)
+            window-size: 27
+            # Сколько секунд действует предложение обмена
+            request-seconds: 60
+            # Максимальное расстояние между игроками во время обмена
+            max-distance: 8.0
+            # После любого изменения предметов подтвердить обмен можно только через N секунд (защита от подмены)
+            confirm-delay-seconds: 3
+            # Разрешить обмен в творческом режиме
+            allow-creative: false
+            # Предметы, которые нельзя класть в обмен (названия, например: bedrock, command_block)
+            banned-items: []
+
+          transfer:
+            # Максимальное расстояние до получателя при передаче монет и клипсов
+            max-distance: 8.0
+            # Спрашивать подтверждение, если сумма не меньше этого числа (0 = не спрашивать никогда)
+            confirm-from-coins: 0
+            confirm-from-clips: 0
+            # Писать переводы и обмены в консоль (в файл transfers.log они пишутся всегда)
+            log-to-console: true
+
+          pack:
+            # Создавать ресурс-пак с текстурой монеты в папке resource_packs
+            generate: true
+          ECLIPS_EOF
+          mkdir -p src/main/java/ru/eclips/interact
+          cat > src/main/java/ru/eclips/interact/InteractPlugin.java <<'ECLIPS_EOF'
+          package ru.eclips.interact;
+
+          import cn.nukkit.Player;
+          import cn.nukkit.command.Command;
+          import cn.nukkit.command.CommandSender;
+          import cn.nukkit.item.Item;
+          import cn.nukkit.plugin.PluginBase;
+          import cn.nukkit.utils.Config;
+
+          import java.util.HashSet;
+          import java.util.Locale;
+          import java.util.Set;
+
+          public class InteractPlugin extends PluginBase {
+              // меню
+              double distance;
+              double hintCos;
+              boolean hintEnabled;
+              String hintText;
+              int hintTicks;
+              long menuCooldown;
+              int formDelayTicks;
+              long combatMs;
+              boolean sneakHitOpens;
+              final Set<String> disabledWorlds = new HashSet<>();
+              final Set<String> hiddenPlayers = new HashSet<>();
+              // личные сообщения
+              int msgMax;
+              long msgCooldown;
+              boolean msgLog;
+              // обмен
+              int tradeSize;
+              long reqSeconds;
+              double tradeDistance;
+              long tradeDelayMs;
+              boolean tradeCreative;
+              final Set<Integer> bannedIds = new HashSet<>();
+              // переводы
+              double transferDistance;
+              long confirmCoins;
+              long confirmClips;
+              boolean transferLog;
+
+              Store store;
+              Integr integr;
+              Trigger trigger;
+              MenuUi menu;
+              Messenger msgr;
+              TradeManager trade;
+
+              @Override
+              public void onEnable() {
+                  saveDefaultConfig();
+                  readConfig();
+                  store = new Store(this);
+                  store.load();
+                  store.recover();
+                  integr = new Integr(this);
+                  msgr = new Messenger(this);
+                  menu = new MenuUi(this);
+                  trade = new TradeManager(this);
+                  trigger = new Trigger(this);
+                  if (getConfig().getBoolean("pack.generate", true)) {
+                      PackBuilder.ensure(this);
+                  }
+                  getServer().getPluginManager().registerEvents(menu, this);
+                  getServer().getPluginManager().registerEvents(trade, this);
+                  getServer().getPluginManager().registerEvents(trigger, this);
+                  getServer().getScheduler().scheduleRepeatingTask(this, () -> trigger.tick(), Math.max(2, hintTicks));
+                  getServer().getScheduler().scheduleRepeatingTask(this, () -> trade.tick(), 10);
+                  getLogger().info("EclipsInteract включён.");
+              }
+
+              @Override
+              public void onDisable() {
+                  try {
+                      if (trade != null) {
+                          trade.shutdown();
+                      }
+                      if (trigger != null) {
+                          trigger.clearAll();
+                      }
+                  } catch (Throwable ignored) {
+                      // выключаемся в любом случае
+                  }
+                  if (store != null) {
+                      store.close();
+                  }
+              }
+
+              private void readConfig() {
+                  Config c = getConfig();
+                  distance = Math.max(2.0, c.getDouble("interaction.distance", 5.0));
+                  hintEnabled = c.getBoolean("interaction.hint-enabled", true);
+                  hintText = c.getString("interaction.hint-text", "Взаимодействие");
+                  hintTicks = c.getInt("interaction.hint-interval-ticks", 5);
+                  hintCos = Math.min(0.999, Math.max(0.5, c.getDouble("interaction.hint-sensitivity", 0.95)));
+                  menuCooldown = Math.max(0, c.getInt("interaction.menu-cooldown-ms", 400));
+                  formDelayTicks = Math.max(1, c.getInt("interaction.form-open-delay-ticks", 5));
+                  sneakHitOpens = c.getBoolean("interaction.sneak-hit-opens", true);
+                  combatMs = Math.max(0, c.getInt("interaction.combat-guard-seconds", 5)) * 1000L;
+                  disabledWorlds.clear();
+                  for (String w : c.getStringList("interaction.disabled-worlds")) {
+                      disabledWorlds.add(w.toLowerCase(Locale.ROOT));
+                  }
+                  hiddenPlayers.clear();
+                  for (String w : c.getStringList("interaction.hidden-players")) {
+                      hiddenPlayers.add(w.toLowerCase(Locale.ROOT));
+                  }
+                  msgMax = Math.max(10, c.getInt("messages.max-length", 200));
+                  msgCooldown = Math.max(0, c.getInt("messages.cooldown-seconds", 3));
+                  msgLog = c.getBoolean("messages.log-to-console", false);
+                  tradeSize = c.getInt("trade.window-size", 27) == 54 ? 54 : 27;
+                  reqSeconds = Math.max(10, c.getInt("trade.request-seconds", 60));
+                  tradeDistance = Math.max(3.0, c.getDouble("trade.max-distance", 8.0));
+                  tradeDelayMs = Math.max(0, c.getInt("trade.confirm-delay-seconds", 3)) * 1000L;
+                  tradeCreative = c.getBoolean("trade.allow-creative", false);
+                  bannedIds.clear();
+                  for (String n : c.getStringList("trade.banned-items")) {
+                      try {
+                          Item it = Item.fromString(n);
+                          if (it != null && !it.isNull()) {
+                              bannedIds.add(it.getId());
+                          }
+                      } catch (Throwable ignored) {
+                          // неизвестное название пропускаем
+                      }
+                  }
+                  transferDistance = Math.max(3.0, c.getDouble("transfer.max-distance", 8.0));
+                  confirmCoins = Math.max(0, c.getLong("transfer.confirm-from-coins", 0));
+                  confirmClips = Math.max(0, c.getLong("transfer.confirm-from-clips", 0));
+                  transferLog = c.getBoolean("transfer.log-to-console", true);
+              }
+
+              boolean isBanned(Item it) {
+                  try {
+                      return it != null && bannedIds.contains(it.getId());
+                  } catch (Throwable t) {
+                      return false;
+                  }
+              }
+
+              void say(Player p, String text) {
+                  try {
+                      if (p != null && p.isOnline()) {
+                          p.sendMessage("\u00a7e" + text);
+                      }
+                  } catch (Throwable ignored) {
+                      // игрок мог выйти
+                  }
+              }
+
+              private Player find(String name) {
+                  String n = name.toLowerCase(Locale.ROOT);
+                  Player part = null;
+                  for (Player p : getServer().getOnlinePlayers().values()) {
+                      String pn = p.getName().toLowerCase(Locale.ROOT);
+                      if (pn.equals(n)) {
+                          return p;
+                      }
+                      if (pn.startsWith(n) && part == null) {
+                          part = p;
+                      }
+                  }
+                  return part;
+              }
+
+              @Override
+              public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+                  if (!(sender instanceof Player)) {
+                      sender.sendMessage("Команда доступна только игрокам.");
+                      return true;
+                  }
+                  Player p = (Player) sender;
+                  String cmd = command.getName().toLowerCase(Locale.ROOT);
+                  if (cmd.equals("r")) {
+                      String last = msgr.replyTarget(p);
+                      Player t = last == null ? null : getServer().getPlayerExact(last);
+                      if (t == null || !t.isOnline()) {
+                          say(p, "Вам некому отвечать.");
+                          return true;
+                      }
+                      if (args.length == 0) {
+                          menu.openMessage(p, t);
+                          return true;
+                      }
+                      String err = msgr.send(p, t, String.join(" ", args));
+                      if (err != null) {
+                          say(p, err);
+                      }
+                      return true;
+                  }
+                  if (cmd.equals("pmenu")) {
+                      if (args.length == 0) {
+                          say(p, "Использование: /pmenu <ник>");
+                          return true;
+                      }
+                      Player t = find(args[0]);
+                      if (t == null || !trigger.canOpen(p, t)) {
+                          say(p, "Игрок не найден или находится слишком далеко.");
+                          return true;
+                      }
+                      trigger.open(p, t);
+                      return true;
+                  }
+                  return false;
+              }
+          }
+          ECLIPS_EOF
+          mkdir -p src/main/java/ru/eclips/interact
+          cat > src/main/java/ru/eclips/interact/Util.java <<'ECLIPS_EOF'
+          package ru.eclips.interact;
+
+          import cn.nukkit.Player;
+          import cn.nukkit.item.Item;
+          import cn.nukkit.nbt.NBTIO;
+          import cn.nukkit.nbt.tag.CompoundTag;
+
+          import java.lang.reflect.Field;
+          import java.lang.reflect.Method;
+          import java.math.BigDecimal;
+          import java.nio.ByteOrder;
+          import java.util.Base64;
+          import java.util.List;
+          import java.util.Locale;
+
+          /** Мелкие общие помощники: текст, предметы, суммы, рефлексия. */
+          final class Util {
+              private Util() {
+              }
+
+              /** Убирает цветовые коды, управляющие символы и лишние пробелы, режет по длине. */
+              static String clean(String s, int max) {
+                  if (s == null) {
+                      return "";
+                  }
+                  StringBuilder sb = new StringBuilder();
+                  for (int i = 0; i < s.length(); i++) {
+                      char c = s.charAt(i);
+                      if (c == '\u00a7') {
+                          continue;
+                      }
+                      if (c < 32 || c == 127) {
+                          sb.append(' ');
+                          continue;
+                      }
+                      sb.append(c);
+                  }
+                  String r = sb.toString().trim().replaceAll("\\s{2,}", " ");
+                  if (max > 0 && r.length() > max) {
+                      r = r.substring(0, max).trim();
+                  }
+                  return r;
+              }
+
+              static String key(String name) {
+                  return name == null ? "" : name.trim().toLowerCase(Locale.ROOT);
+              }
+
+              /** Число с пробелами между разрядами: 1 234 567. */
+              static String num(long n) {
+                  return String.format(Locale.ROOT, "%,d", n).replace(',', ' ');
+              }
+
+              /**
+               * Разбор суммы. Допустимо: 1500, 1 500, 1,500, 1.500, 2к, 3k, 1м.
+               * Возвращает -1, если сумма некорректна.
+               */
+              static long parseAmount(String raw) {
+                  if (raw == null) {
+                      return -1;
+                  }
+                  String s = raw.trim().toLowerCase(Locale.ROOT).replace(" ", "").replace("_", "");
+                  if (s.isEmpty()) {
+                      return -1;
+                  }
+                  long mul = 1;
+                  char last = s.charAt(s.length() - 1);
+                  boolean suffix = false;
+                  if (last == 'k' || last == '\u043a') {
+                      mul = 1000L;
+                      suffix = true;
+                  } else if (last == 'm' || last == '\u043c') {
+                      mul = 1000000L;
+                      suffix = true;
+                  }
+                  if (suffix) {
+                      s = s.substring(0, s.length() - 1);
+                  } else {
+                      s = s.replace(",", "").replace(".", "");
+                  }
+                  if (s.isEmpty() || s.length() > 16) {
+                      return -1;
+                  }
+                  for (int i = 0; i < s.length(); i++) {
+                      char c = s.charAt(i);
+                      if (c < '0' || c > '9') {
+                          return -1;
+                      }
+                  }
+                  try {
+                      BigDecimal d = new BigDecimal(s).multiply(BigDecimal.valueOf(mul));
+                      if (d.signum() <= 0 || d.compareTo(BigDecimal.valueOf(1_000_000_000_000_000L)) > 0) {
+                          return -1;
+                      }
+                      return d.longValueExact();
+                  } catch (Exception e) {
+                      return -1;
+                  }
+              }
+
+              // ---------------------------------------------------------------- предметы
+
+              /** Предмет по первому сработавшему названию, иначе бумага. */
+              static Item mk(String... names) {
+                  for (String n : names) {
+                      try {
+                          Item it = Item.fromString(n);
+                          if (it != null && !it.isNull()) {
+                              Item c = it.clone();
+                              c.setCount(1);
+                              return c;
+                          }
+                      } catch (Throwable ignored) {
+                          // пробуем следующее название
+                      }
+                  }
+                  try {
+                      return Item.get(339);
+                  } catch (Throwable t) {
+                      return Item.get(0);
+                  }
+              }
+
+              static Item named(Item it, String name, String... lore) {
+                  try {
+                      it.setCustomName(name);
+                      if (lore != null && lore.length > 0) {
+                          it.setLore(lore);
+                      }
+                  } catch (Throwable ignored) {
+                      // оформление не критично
+                  }
+                  return it;
+              }
+
+              static boolean isEmpty(Item it) {
+                  return it == null || it.isNull();
+              }
+
+              static Item copy(Item it) {
+                  return isEmpty(it) ? Item.get(0) : it.clone();
+              }
+
+              static boolean sameItem(Item a, Item b) {
+                  boolean ea = isEmpty(a);
+                  boolean eb = isEmpty(b);
+                  if (ea || eb) {
+                      return ea && eb;
+                  }
+                  return a.getCount() == b.getCount() && a.equals(b, true, true);
+              }
+
+              static String ser(Item item) {
+                  try {
+                      CompoundTag tag = NBTIO.putItemHelper(item);
+                      byte[] bytes = NBTIO.write(tag, ByteOrder.LITTLE_ENDIAN);
+                      return Base64.getEncoder().encodeToString(bytes);
+                  } catch (Throwable t) {
+                      return null;
+                  }
+              }
+
+              static Item de(String s) {
+                  try {
+                      byte[] bytes = Base64.getDecoder().decode(s);
+                      CompoundTag tag = NBTIO.read(bytes, ByteOrder.LITTLE_ENDIAN);
+                      Item it = NBTIO.getItemHelper(tag);
+                      return isEmpty(it) ? null : it;
+                  } catch (Throwable t) {
+                      return null;
+                  }
+              }
+
+              /** Выдать предмет игроку; что не влезло, падает на землю у его ног. */
+              static void give(Player p, Item item) {
+                  if (isEmpty(item)) {
+                      return;
+                  }
+                  try {
+                      Item[] left = p.getInventory().addItem(item.clone());
+                      if (left != null) {
+                          for (Item l : left) {
+                              if (!isEmpty(l)) {
+                                  p.getLevel().dropItem(p, l);
+                              }
+                          }
+                      }
+                  } catch (Throwable t) {
+                      try {
+                          p.getLevel().dropItem(p, item.clone());
+                      } catch (Throwable ignored) {
+                          // последний шанс исчерпан
+                      }
+                  }
+              }
+
+              static void giveAll(Player p, List<Item> items) {
+                  for (Item it : items) {
+                      give(p, it);
+                  }
+              }
+
+              // --------------------------------------------------------------- рефлексия
+
+              static Object call(Object target, String name, Object... args) throws Exception {
+                  Method m = find(target.getClass(), name, args);
+                  if (m == null) {
+                      throw new NoSuchMethodException(name);
+                  }
+                  m.setAccessible(true);
+                  return m.invoke(target, args);
+              }
+
+              static Object callStatic(Class<?> c, String name, Object... args) throws Exception {
+                  Method m = find(c, name, args);
+                  if (m == null) {
+                      throw new NoSuchMethodException(name);
+                  }
+                  m.setAccessible(true);
+                  return m.invoke(null, args);
+              }
+
+              private static Method find(Class<?> c, String name, Object[] args) {
+                  for (Class<?> k = c; k != null; k = k.getSuperclass()) {
+                      for (Method m : k.getDeclaredMethods()) {
+                          if (!m.getName().equals(name) || m.getParameterCount() != args.length) {
+                              continue;
+                          }
+                          Class<?>[] pt = m.getParameterTypes();
+                          boolean ok = true;
+                          for (int i = 0; i < pt.length; i++) {
+                              if (!accepts(pt[i], args[i])) {
+                                  ok = false;
+                                  break;
+                              }
+                          }
+                          if (ok) {
+                              return m;
+                          }
+                      }
+                  }
+                  return null;
+              }
+
+              private static boolean accepts(Class<?> p, Object a) {
+                  if (a == null) {
+                      return !p.isPrimitive();
+                  }
+                  if (p.isPrimitive()) {
+                      if (p == long.class) {
+                          return a instanceof Long || a instanceof Integer;
+                      }
+                      if (p == int.class) {
+                          return a instanceof Integer;
+                      }
+                      if (p == boolean.class) {
+                          return a instanceof Boolean;
+                      }
+                      if (p == double.class) {
+                          return a instanceof Double || a instanceof Float || a instanceof Integer;
+                      }
+                      return false;
+                  }
+                  return p.isInstance(a);
+              }
+
+              static Object field(Object o, String name) throws Exception {
+                  for (Class<?> k = o.getClass(); k != null; k = k.getSuperclass()) {
+                      try {
+                          Field f = k.getDeclaredField(name);
+                          f.setAccessible(true);
+                          return f.get(o);
+                      } catch (NoSuchFieldException ignored) {
+                          // ищем выше по иерархии
+                      }
+                  }
+                  throw new NoSuchFieldException(name);
+              }
+          }
+          ECLIPS_EOF
+          mkdir -p src/main/java/ru/eclips/interact
+          cat > src/main/java/ru/eclips/interact/Store.java <<'ECLIPS_EOF'
+          package ru.eclips.interact;
+
+          import com.google.gson.Gson;
+          import com.google.gson.GsonBuilder;
+
+          import java.io.File;
+          import java.io.Reader;
+          import java.nio.charset.StandardCharsets;
+          import java.nio.file.Files;
+          import java.nio.file.StandardCopyOption;
+          import java.nio.file.StandardOpenOption;
+          import java.text.SimpleDateFormat;
+          import java.util.ArrayList;
+          import java.util.Date;
+          import java.util.LinkedHashMap;
+          import java.util.List;
+          import java.util.Map;
+          import java.util.concurrent.ExecutorService;
+          import java.util.concurrent.Executors;
+          import java.util.concurrent.TimeUnit;
+
+          /**
+           * Хранилище на диске (pending.json): предметы, которые нужно вернуть игрокам
+           * (прерванные обмены, сбой сервера), и журнал активных обменов.
+           * Запись идёт в отдельном потоке, чтобы не вешать сервер.
+           */
+          final class Store {
+              static final class Inflight {
+                  String aName;
+                  String bName;
+                  List<String> a = new ArrayList<>();
+                  List<String> b = new ArrayList<>();
+              }
+
+              static final class Data {
+                  Map<String, List<String>> returns = new LinkedHashMap<>();
+                  Map<String, Inflight> inflight = new LinkedHashMap<>();
+              }
+
+              private final InteractPlugin pl;
+              private final File file;
+              private final File logFile;
+              private final Gson gson = new GsonBuilder().setPrettyPrinting().create();
+              private final ExecutorService io = Executors.newSingleThreadExecutor(r -> {
+                  Thread t = new Thread(r, "EclipsInteract-IO");
+                  t.setDaemon(true);
+                  return t;
+              });
+              private Data data = new Data();
+
+              Store(InteractPlugin pl) {
+                  this.pl = pl;
+                  File dir = pl.getDataFolder();
+                  if (!dir.exists()) {
+                      dir.mkdirs();
+                  }
+                  this.file = new File(dir, "pending.json");
+                  this.logFile = new File(dir, "transfers.log");
+              }
+
+              synchronized void load() {
+                  try {
+                      if (file.exists()) {
+                          try (Reader r = Files.newBufferedReader(file.toPath(), StandardCharsets.UTF_8)) {
+                              Data d = gson.fromJson(r, Data.class);
+                              if (d != null) {
+                                  data = d;
+                              }
+                          }
+                      }
+                  } catch (Throwable t) {
+                      data = new Data();
+                  }
+                  if (data.returns == null) {
+                      data.returns = new LinkedHashMap<>();
+                  }
+                  if (data.inflight == null) {
+                      data.inflight = new LinkedHashMap<>();
+                  }
+              }
+
+              /** После сбоя: всё, что было в незавершённых обменах, переходит в «вернуть игрокам». */
+              synchronized void recover() {
+                  if (data.inflight.isEmpty()) {
+                      return;
+                  }
+                  for (Inflight f : data.inflight.values()) {
+                      if (f == null) {
+                          continue;
+                      }
+                      if (f.aName != null && f.a != null) {
+                          data.returns.computeIfAbsent(Util.key(f.aName), k -> new ArrayList<>()).addAll(f.a);
+                      }
+                      if (f.bName != null && f.b != null) {
+                          data.returns.computeIfAbsent(Util.key(f.bName), k -> new ArrayList<>()).addAll(f.b);
+                      }
+                  }
+                  data.inflight.clear();
+                  save();
+              }
+
+              synchronized void addReturn(String name, List<String> items) {
+                  if (items == null || items.isEmpty()) {
+                      return;
+                  }
+                  data.returns.computeIfAbsent(Util.key(name), k -> new ArrayList<>()).addAll(items);
+                  save();
+              }
+
+              synchronized List<String> takeReturns(String name) {
+                  List<String> l = data.returns.remove(Util.key(name));
+                  if (l != null) {
+                      save();
+                  }
+                  return l == null ? new ArrayList<>() : l;
+              }
+
+              synchronized boolean hasReturns(String name) {
+                  List<String> l = data.returns.get(Util.key(name));
+                  return l != null && !l.isEmpty();
+              }
+
+              synchronized void setInflight(String id, Inflight f) {
+                  data.inflight.put(id, f);
+                  save();
+              }
+
+              synchronized void removeInflight(String id) {
+                  if (data.inflight.remove(id) != null) {
+                      save();
+                  }
+              }
+
+              /** Асинхронная запись: JSON собирается сразу, файл пишется в фоне. */
+              private void save() {
+                  final String json;
+                  try {
+                      json = gson.toJson(data);
+                  } catch (Throwable t) {
+                      return;
+                  }
+                  try {
+                      io.submit(() -> {
+                          try {
+                              File tmp = new File(file.getParentFile(), "pending.json.tmp");
+                              Files.write(tmp.toPath(), json.getBytes(StandardCharsets.UTF_8));
+                              Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                          } catch (Throwable ignored) {
+                              // запись не удалась: попробуем при следующем изменении
+                          }
+                      });
+                  } catch (Throwable ignored) {
+                      // исполнитель уже остановлен
+                  }
+              }
+
+              /** Строка в transfers.log (обмены и переводы), пишется в фоне. */
+              void log(String line) {
+                  final String text = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(new Date()) + " " + line + "\n";
+                  try {
+                      io.submit(() -> {
+                          try {
+                              Files.write(logFile.toPath(), text.getBytes(StandardCharsets.UTF_8),
+                                      StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+                          } catch (Throwable ignored) {
+                              // журнал не критичен
+                          }
+                      });
+                  } catch (Throwable ignored) {
+                      // исполнитель уже остановлен
+                  }
+              }
+
+              void close() {
+                  try {
+                      io.shutdown();
+                      io.awaitTermination(5, TimeUnit.SECONDS);
+                  } catch (Throwable ignored) {
+                      // выходим
+                  }
+              }
+          }
+          ECLIPS_EOF
+          mkdir -p src/main/java/ru/eclips/interact
+          cat > src/main/java/ru/eclips/interact/Integr.java <<'ECLIPS_EOF'
+          package ru.eclips.interact;
+
+          import cn.nukkit.Player;
+          import cn.nukkit.plugin.Plugin;
+
+          import java.util.List;
+          import java.util.Locale;
+          import java.util.Map;
+
+          /**
+           * Связь с другими плагинами через рефлексию (TpCoins, EclipsClips, EclipsFriends, EclipsClans).
+           * Если плагина нет или метод изменился, методы тихо возвращают «недоступно».
+           */
+          final class Integr {
+              static final String UNAVAILABLE = "\u0000unavailable";
+
+              private final InteractPlugin pl;
+
+              Integr(InteractPlugin pl) {
+                  this.pl = pl;
+              }
+
+              private Object plug(String name) {
+                  try {
+                      Plugin p = pl.getServer().getPluginManager().getPlugin(name);
+                      if (p != null && p.isEnabled()) {
+                          return p;
+                      }
+                  } catch (Throwable ignored) {
+                      // нет такого плагина
+                  }
+                  return null;
+              }
+
+              // ------------------------------------------------------------------ монеты
+
+              private Object eco() {
+                  Object tp = plug("TpCoins");
+                  if (tp == null) {
+                      return null;
+                  }
+                  try {
+                      return Util.call(tp, "getEconomy");
+                  } catch (Throwable t) {
+                      return null;
+                  }
+              }
+
+              private String coinKey(String name) {
+                  Object tp = plug("TpCoins");
+                  if (tp != null) {
+                      try {
+                          Class<?> c = tp.getClass().getClassLoader().loadClass("tpcoins.util.Players");
+                          Object r = Util.callStatic(c, "norm", name);
+                          if (r != null) {
+                              return String.valueOf(r);
+                          }
+                      } catch (Throwable ignored) {
+                          // запасной вариант ниже
+                      }
+                  }
+                  return name.trim().toLowerCase(Locale.ROOT);
+              }
+
+              /** Баланс монет или -1, если экономика недоступна. */
+              long coinBalance(Player p) {
+                  Object eco = eco();
+                  if (eco == null) {
+                      return -1;
+                  }
+                  try {
+                      try {
+                          Util.call(eco, "ensureAccount", p);
+                      } catch (Throwable ignored) {
+                          // аккаунт мог уже существовать
+                      }
+                      Object r = Util.call(eco, "getBalance", coinKey(p.getName()));
+                      return r instanceof Number ? ((Number) r).longValue() : -1;
+                  } catch (Throwable t) {
+                      return -1;
+                  }
+              }
+
+              /** Возвращает OK / NOT_ENOUGH / OVER_LIMIT / ... или UNAVAILABLE. */
+              String coinTransfer(Player from, Player to, long amount) {
+                  Object eco = eco();
+                  if (eco == null) {
+                      return UNAVAILABLE;
+                  }
+                  try {
+                      try {
+                          Util.call(eco, "ensureAccount", from);
+                          Util.call(eco, "ensureAccount", to);
+                      } catch (Throwable ignored) {
+                          // аккаунты могли уже существовать
+                      }
+                      Object r = Util.call(eco, "transfer", coinKey(from.getName()), coinKey(to.getName()), Long.valueOf(amount));
+                      return String.valueOf(r);
+                  } catch (Throwable t) {
+                      return UNAVAILABLE;
+                  }
+              }
+
+              // ------------------------------------------------------------------ клипсы
+
+              /** Баланс клипсов или -1, если плагин недоступен. */
+              long clipBalance(Player p) {
+                  Object c = plug("EclipsClips");
+                  if (c == null) {
+                      return -1;
+                  }
+                  try {
+                      Object r = Util.call(c, "getClips", p.getName());
+                      return r instanceof Number ? ((Number) r).longValue() : -1;
+                  } catch (Throwable t) {
+                      return -1;
+                  }
+              }
+
+              /** OK / NOT_ENOUGH / OVER_LIMIT / UNAVAILABLE. Списание возвращается при неудаче зачисления. */
+              String clipTransfer(Player from, Player to, long amount) {
+                  Object c = plug("EclipsClips");
+                  if (c == null) {
+                      return UNAVAILABLE;
+                  }
+                  try {
+                      Object took = Util.call(c, "takeClips", from.getName(), Long.valueOf(amount));
+                      if (!Boolean.TRUE.equals(took)) {
+                          return "NOT_ENOUGH";
+                      }
+                      Object added;
+                      try {
+                          added = Util.call(c, "addClips", to.getName(), Long.valueOf(amount));
+                      } catch (Throwable t) {
+                          added = Boolean.FALSE;
+                      }
+                      if (!Boolean.TRUE.equals(added)) {
+                          try {
+                              Util.call(c, "addClips", from.getName(), Long.valueOf(amount));
+                          } catch (Throwable ignored) {
+                              // вернуть не удалось: крайне редкий случай
+                          }
+                          return "OVER_LIMIT";
+                      }
+                      return "OK";
+                  } catch (Throwable t) {
+                      return UNAVAILABLE;
+                  }
+              }
+
+              // ------------------------------------------------------------------ друзья
+
+              boolean friendsAvailable() {
+                  return plug("EclipsFriends") != null;
+              }
+
+              private String friendKey(Object fp, String name) {
+                  try {
+                      Object r = Util.callStatic(fp.getClass(), "key", name);
+                      if (r != null) {
+                          return String.valueOf(r);
+                      }
+                  } catch (Throwable ignored) {
+                      // запасной вариант ниже
+                  }
+                  return name.trim().toLowerCase(Locale.ROOT);
+              }
+
+              boolean areFriends(Player a, Player b) {
+                  Object fp = plug("EclipsFriends");
+                  if (fp == null) {
+                      return false;
+                  }
+                  try {
+                      Object st = Util.field(fp, "st");
+                      Object players = Util.field(st, "players");
+                      if (!(players instanceof Map)) {
+                          return false;
+                      }
+                      Object pd = ((Map<?, ?>) players).get(friendKey(fp, a.getName()));
+                      if (pd == null) {
+                          return false;
+                      }
+                      Object friends = Util.field(pd, "friends");
+                      return friends instanceof List && ((List<?>) friends).contains(friendKey(fp, b.getName()));
+                  } catch (Throwable t) {
+                      return false;
+                  }
+              }
+
+              /** Текст-ответ плагина друзей или null, если вызвать не удалось. */
+              String friendInvite(Player from, Player to) {
+                  Object fp = plug("EclipsFriends");
+                  if (fp == null) {
+                      return null;
+                  }
+                  try {
+                      Object r = Util.call(fp, "inviteFriend", from, friendKey(fp, to.getName()), to.getName());
+                      return r == null ? "" : String.valueOf(r);
+                  } catch (Throwable t) {
+                      return null;
+                  }
+              }
+
+              // ------------------------------------------------------------------- кланы
+
+              /** Есть ли у игрока клан и право приглашать. */
+              boolean clanCanInvite(Player p) {
+                  Object cl = plug("EclipsClans");
+                  if (cl == null) {
+                      return false;
+                  }
+                  try {
+                      Object clan = Util.call(cl, "clanOf", p.getName());
+                      if (clan == null) {
+                          return false;
+                      }
+                      Object mem = Util.call(cl, "member", clan, p.getName());
+                      return Boolean.TRUE.equals(Util.call(cl, "can", clan, mem, "invite"));
+                  } catch (Throwable t) {
+                      return false;
+                  }
+              }
+
+              /** null = приглашение отправлено; иначе текст причины или UNAVAILABLE. */
+              String clanInvite(Player from, Player to) {
+                  Object cl = plug("EclipsClans");
+                  if (cl == null) {
+                      return UNAVAILABLE;
+                  }
+                  try {
+                      Object r = Util.call(cl, "invite", from, to);
+                      return r == null ? null : String.valueOf(r);
+                  } catch (Throwable t) {
+                      return UNAVAILABLE;
+                  }
+              }
+          }
+          ECLIPS_EOF
+          mkdir -p src/main/java/ru/eclips/interact
+          cat > src/main/java/ru/eclips/interact/PackBuilder.java <<'ECLIPS_EOF'
+          package ru.eclips.interact;
+
+          import cn.nukkit.Nukkit;
+
+          import java.io.ByteArrayOutputStream;
+          import java.io.File;
+          import java.io.InputStream;
+          import java.nio.charset.StandardCharsets;
+          import java.nio.file.Files;
+          import java.util.Arrays;
+          import java.util.zip.ZipEntry;
+          import java.util.zip.ZipFile;
+          import java.util.zip.ZipOutputStream;
+
+          /** Создаёт маленький ресурс-пак с текстурой монеты в папке resource_packs (один раз). */
+          final class PackBuilder {
+              static final String ICON_PATH = "textures/items/eclips_coin";
+              private static final String PNG = "textures/items/eclips_coin.png";
+
+              private PackBuilder() {
+              }
+
+              static void ensure(InteractPlugin pl) {
+                  try {
+                      byte[] png;
+                      try (InputStream in = pl.getResource("eclips_coin.png")) {
+                          if (in == null) {
+                              return;
+                          }
+                          png = in.readAllBytes();
+                      }
+                      File dir = new File(Nukkit.DATA_PATH, "resource_packs");
+                      if (!dir.exists()) {
+                          dir.mkdirs();
+                      }
+                      File f = new File(dir, "EclipsInteractPack.zip");
+                      if (f.exists() && same(f, png)) {
+                          return;
+                      }
+                      Files.write(f.toPath(), build(png));
+                      pl.getLogger().info("Создан ресурс-пак EclipsInteractPack.zip (текстура монеты). Перезапустите сервер, чтобы он заработал.");
+                  } catch (Throwable t) {
+                      // пак не критичен: кнопка просто будет без иконки
+                  }
+              }
+
+              private static boolean same(File f, byte[] png) {
+                  try (ZipFile z = new ZipFile(f)) {
+                      ZipEntry e = z.getEntry(PNG);
+                      if (e == null || z.getEntry("manifest.json") == null) {
+                          return false;
+                      }
+                      try (InputStream in = z.getInputStream(e)) {
+                          return Arrays.equals(in.readAllBytes(), png);
+                      }
+                  } catch (Throwable t) {
+                      return false;
+                  }
+              }
+
+              private static byte[] build(byte[] png) throws Exception {
+                  String manifest = "{\n"
+                          + "  \"format_version\": 2,\n"
+                          + "  \"header\": {\n"
+                          + "    \"name\": \"EclipsInteract\",\n"
+                          + "    \"description\": \"Eclips interaction menu textures\",\n"
+                          + "    \"uuid\": \"6f1c2a54-3b8e-4d27-9a61-0c7e5b2d8f13\",\n"
+                          + "    \"version\": [1, 0, 0],\n"
+                          + "    \"min_engine_version\": [1, 16, 0]\n"
+                          + "  },\n"
+                          + "  \"modules\": [\n"
+                          + "    {\n"
+                          + "      \"type\": \"resources\",\n"
+                          + "      \"description\": \"Eclips interaction menu textures\",\n"
+                          + "      \"uuid\": \"b3d9e671-52a4-4c08-8e1f-7a4c9d06e2b5\",\n"
+                          + "      \"version\": [1, 0, 0]\n"
+                          + "    }\n"
+                          + "  ]\n"
+                          + "}\n";
+                  String items = "{\n"
+                          + "  \"resource_pack_name\": \"eclips_interact\",\n"
+                          + "  \"texture_name\": \"atlas.items\",\n"
+                          + "  \"texture_data\": {\n"
+                          + "    \"eclips_coin\": { \"textures\": \"textures/items/eclips_coin\" }\n"
+                          + "  }\n"
+                          + "}\n";
+                  ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                  try (ZipOutputStream zo = new ZipOutputStream(bos)) {
+                      put(zo, "manifest.json", manifest.getBytes(StandardCharsets.UTF_8));
+                      put(zo, "textures/item_texture.json", items.getBytes(StandardCharsets.UTF_8));
+                      put(zo, PNG, png);
+                  }
+                  return bos.toByteArray();
+              }
+
+              private static void put(ZipOutputStream zo, String name, byte[] data) throws Exception {
+                  ZipEntry e = new ZipEntry(name);
+                  e.setTime(1700000000000L);
+                  zo.putNextEntry(e);
+                  zo.write(data);
+                  zo.closeEntry();
+              }
+          }
+          ECLIPS_EOF
+          mkdir -p src/main/java/ru/eclips/interact
+          cat > src/main/java/ru/eclips/interact/Messenger.java <<'ECLIPS_EOF'
+          package ru.eclips.interact;
+
+          import cn.nukkit.Player;
+
+          import java.util.HashMap;
+          import java.util.Map;
+          import java.util.UUID;
+
+          /** Личные сообщения: отправка, ответ командой /r, защита от спама. */
+          final class Messenger {
+              private final InteractPlugin pl;
+              private final Map<UUID, String> reply = new HashMap<>();
+              private final Map<UUID, Long> last = new HashMap<>();
+
+              Messenger(InteractPlugin pl) {
+                  this.pl = pl;
+              }
+
+              /** null = отправлено, иначе текст причины. */
+              String send(Player from, Player to, String raw) {
+                  String text = Util.clean(raw, pl.msgMax);
+                  if (text.isEmpty()) {
+                      return "Сообщение пустое.";
+                  }
+                  if (to == null || !to.isOnline()) {
+                      return "Игрок вышел из игры.";
+                  }
+                  if (to == from) {
+                      return "Нельзя писать самому себе.";
+                  }
+                  long now = System.currentTimeMillis();
+                  Long l = last.get(from.getUniqueId());
+                  long wait = pl.msgCooldown * 1000L;
+                  if (l != null && now - l < wait) {
+                      long sec = (wait - (now - l) + 999) / 1000;
+                      return "Подождите " + sec + " сек. перед следующим сообщением.";
+                  }
+                  last.put(from.getUniqueId(), now);
+                  from.sendMessage("\u00a76[ЛС] \u00a7eВы \u00a76\u2192 \u00a7e" + to.getName() + "\u00a76: \u00a7r" + text);
+                  to.sendMessage("\u00a76[ЛС] \u00a7e" + from.getName() + " \u00a76\u2192 \u00a7eВам\u00a76: \u00a7r" + text);
+                  reply.put(to.getUniqueId(), from.getName());
+                  reply.put(from.getUniqueId(), to.getName());
+                  if (pl.msgLog) {
+                      pl.getLogger().info("[ЛС] " + from.getName() + " -> " + to.getName() + ": " + text);
+                  }
+                  return null;
+              }
+
+              String replyTarget(Player p) {
+                  return reply.get(p.getUniqueId());
+              }
+
+              void forget(UUID id) {
+                  reply.remove(id);
+                  last.remove(id);
+              }
+          }
+          ECLIPS_EOF
+          mkdir -p src/main/java/ru/eclips/interact
+          cat > src/main/java/ru/eclips/interact/Trigger.java <<'ECLIPS_EOF'
+          package ru.eclips.interact;
+
+          import cn.nukkit.Player;
+          import cn.nukkit.event.EventHandler;
+          import cn.nukkit.event.EventPriority;
+          import cn.nukkit.event.Listener;
+          import cn.nukkit.event.entity.EntityDamageByEntityEvent;
+          import cn.nukkit.event.player.PlayerInteractEntityEvent;
+          import cn.nukkit.event.player.PlayerMouseOverEntityEvent;
+          import cn.nukkit.event.player.PlayerQuitEvent;
+          import cn.nukkit.math.Vector3;
+
+          import java.util.HashMap;
+          import java.util.HashSet;
+          import java.util.Locale;
+          import java.util.Map;
+          import java.util.Set;
+          import java.util.UUID;
+
+          /**
+           * Открытие меню: присесть и ударить/тапнуть по игроку, либо присесть и нажать
+           * кнопку «Взаимодействие», которая появляется при наведении на игрока.
+           */
+          final class Trigger implements Listener {
+              private final InteractPlugin pl;
+              /** Игроки, которым сейчас показана наша кнопка. */
+              private final Set<UUID> active = new HashSet<>();
+              private final Map<UUID, Long> cooldown = new HashMap<>();
+              private final Map<String, Long> pvp = new HashMap<>();
+
+              Trigger(InteractPlugin pl) {
+                  this.pl = pl;
+              }
+
+              // ------------------------------------------------------------ условия
+
+              /** Можно ли игроку a вообще открыть меню на игроке b (без сообщений). */
+              boolean canOpen(Player a, Player b) {
+                  try {
+                      if (a == null || b == null || a == b) {
+                          return false;
+                      }
+                      if (!a.isOnline() || !b.isOnline() || a.getLevel() == null || a.getLevel() != b.getLevel()) {
+                          return false;
+                      }
+                      if (a.isSpectator() || b.isSpectator()) {
+                          return false;
+                      }
+                      if (pl.hiddenPlayers.contains(b.getName().toLowerCase(Locale.ROOT))) {
+                          return false;
+                      }
+                      if (pl.disabledWorlds.contains(a.getLevel().getName().toLowerCase(Locale.ROOT))) {
+                          return false;
+                      }
+                      return a.distance(b) <= pl.distance + 1.5;
+                  } catch (Throwable t) {
+                      return false;
+                  }
+              }
+
+              void open(Player a, Player b) {
+                  long now = System.currentTimeMillis();
+                  Long l = cooldown.get(a.getUniqueId());
+                  if (l != null && now - l < pl.menuCooldown) {
+                      return;
+                  }
+                  cooldown.put(a.getUniqueId(), now);
+                  pl.menu.openMain(a, b);
+              }
+
+              // ------------------------------------------------------------ события
+
+              @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
+              public void onHit(EntityDamageByEntityEvent e) {
+                  try {
+                      if (!(e.getDamager() instanceof Player) || !(e.getEntity() instanceof Player)) {
+                          return;
+                      }
+                      Player a = (Player) e.getDamager();
+                      Player b = (Player) e.getEntity();
+                      long now = System.currentTimeMillis();
+                      if (!a.isSneaking()) {
+                          pvp.put(a.getUniqueId() + ">" + b.getUniqueId(), now);
+                          return;
+                      }
+                      if (!pl.sneakHitOpens) {
+                          return;
+                      }
+                      Long x = pvp.get(a.getUniqueId() + ">" + b.getUniqueId());
+                      Long y = pvp.get(b.getUniqueId() + ">" + a.getUniqueId());
+                      if ((x != null && now - x < pl.combatMs) || (y != null && now - y < pl.combatMs)) {
+                          return;
+                      }
+                      if (!canOpen(a, b)) {
+                          return;
+                      }
+                      e.setCancelled(true);
+                      open(a, b);
+                  } catch (Throwable ignored) {
+                      // не мешаем обычной игре
+                  }
+              }
+
+              @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = false)
+              public void onInteract(PlayerInteractEntityEvent e) {
+                  try {
+                      if (!(e.getEntity() instanceof Player)) {
+                          return;
+                      }
+                      Player a = e.getPlayer();
+                      Player b = (Player) e.getEntity();
+                      boolean ok = a.isSneaking() || active.contains(a.getUniqueId());
+                      if (!ok || !canOpen(a, b)) {
+                          return;
+                      }
+                      e.setCancelled(true);
+                      open(a, b);
+                  } catch (Throwable ignored) {
+                      // не мешаем обычной игре
+                  }
+              }
+
+              /** Игрок навёл прицел на другого игрока: показываем кнопку «Взаимодействие». */
+              @EventHandler
+              public void onMouseOver(PlayerMouseOverEntityEvent e) {
+                  try {
+                      if (!pl.hintEnabled || !(e.getEntity() instanceof Player)) {
+                          return;
+                      }
+                      Player a = e.getPlayer();
+                      Player b = (Player) e.getEntity();
+                      if (a.isSneaking() && canOpen(a, b) && a.distance(b) <= pl.distance) {
+                          show(a);
+                      }
+                  } catch (Throwable ignored) {
+                      // подсказка не критична
+                  }
+              }
+
+              @EventHandler
+              public void onQuit(PlayerQuitEvent e) {
+                  UUID id = e.getPlayer().getUniqueId();
+                  active.remove(id);
+                  cooldown.remove(id);
+                  pvp.keySet().removeIf(k -> k.contains(id.toString()));
+              }
+
+              // ------------------------------------------------- подсказка-кнопка
+
+              private void show(Player p) {
+                  p.setButtonText(pl.hintText);
+                  active.add(p.getUniqueId());
+              }
+
+              private void hide(Player p) {
+                  if (active.remove(p.getUniqueId())) {
+                      try {
+                          if (pl.hintText.equals(p.getButtonText())) {
+                              p.setButtonText("");
+                          }
+                      } catch (Throwable ignored) {
+                          // подсказка не критична
+                      }
+                  }
+              }
+
+              /** По таймеру: показывает кнопку присевшему игроку, который смотрит на игрока, и убирает её, когда не нужна. */
+              void tick() {
+                  try {
+                      for (Player p : pl.getServer().getOnlinePlayers().values()) {
+                          boolean want = pl.hintEnabled && p.isOnline() && p.isSneaking() && !p.isSpectator() && findTarget(p) != null;
+                          if (want) {
+                              if (!active.contains(p.getUniqueId()) || !pl.hintText.equals(p.getButtonText())) {
+                                  show(p);
+                              }
+                          } else if (active.contains(p.getUniqueId())) {
+                              hide(p);
+                          }
+                      }
+                      active.removeIf(id -> {
+                          Player pp = pl.getServer().getOnlinePlayers().get(id);
+                          return pp == null || !pp.isOnline();
+                      });
+                  } catch (Throwable ignored) {
+                      // подсказка не критична
+                  }
+              }
+
+              private Player findTarget(Player p) {
+                  Player best = null;
+                  double bestCos = pl.hintCos;
+                  Vector3 d = p.getDirectionVector();
+                  double ex = p.x;
+                  double ey = p.y + p.getEyeHeight();
+                  double ez = p.z;
+                  for (Player q : pl.getServer().getOnlinePlayers().values()) {
+                      if (q == p || !canOpen(p, q)) {
+                          continue;
+                      }
+                      if (p.distance(q) > pl.distance) {
+                          continue;
+                      }
+                      double tx = q.x - ex;
+                      double ty = q.y + 0.9 - ey;
+                      double tz = q.z - ez;
+                      double len = Math.sqrt(tx * tx + ty * ty + tz * tz);
+                      double cos = len < 0.1 ? 1.0 : (d.x * tx + d.y * ty + d.z * tz) / len;
+                      if (cos >= bestCos) {
+                          bestCos = cos;
+                          best = q;
+                      }
+                  }
+                  return best;
+              }
+
+              void clearAll() {
+                  for (UUID id : new HashSet<>(active)) {
+                      Player p = pl.getServer().getOnlinePlayers().get(id);
+                      if (p != null) {
+                          hide(p);
+                      }
+                  }
+                  active.clear();
+              }
+          }
+          ECLIPS_EOF
+          mkdir -p src/main/java/ru/eclips/interact
+          cat > src/main/java/ru/eclips/interact/MenuUi.java <<'ECLIPS_EOF'
+          package ru.eclips.interact;
+
+          import cn.nukkit.Player;
+          import cn.nukkit.event.EventHandler;
+          import cn.nukkit.event.Listener;
+          import cn.nukkit.event.player.PlayerFormRespondedEvent;
+          import cn.nukkit.event.player.PlayerQuitEvent;
+          import cn.nukkit.form.element.ElementButton;
+          import cn.nukkit.form.element.ElementButtonImageData;
+          import cn.nukkit.form.element.ElementInput;
+          import cn.nukkit.form.element.ElementLabel;
+          import cn.nukkit.form.response.FormResponse;
+          import cn.nukkit.form.response.FormResponseCustom;
+          import cn.nukkit.form.response.FormResponseModal;
+          import cn.nukkit.form.response.FormResponseSimple;
+          import cn.nukkit.form.window.FormWindow;
+          import cn.nukkit.form.window.FormWindowCustom;
+          import cn.nukkit.form.window.FormWindowModal;
+          import cn.nukkit.form.window.FormWindowSimple;
+
+          import java.util.ArrayList;
+          import java.util.HashMap;
+          import java.util.List;
+          import java.util.Map;
+          import java.util.UUID;
+
+          /** Все формы: главное меню, личное сообщение, передача монет и клипсов. */
+          final class MenuUi implements Listener {
+              interface H {
+                  /** r == null, если игрок закрыл форму. */
+                  void on(Player p, FormResponse r);
+              }
+
+              private static final class Pend {
+                  final int id;
+                  final H h;
+
+                  Pend(int id, H h) {
+                      this.id = id;
+                      this.h = h;
+                  }
+              }
+
+              private final InteractPlugin pl;
+              private final Map<UUID, Pend> pend = new HashMap<>();
+              private final Map<UUID, Integer> tokens = new HashMap<>();
+              private int seq;
+
+              MenuUi(InteractPlugin pl) {
+                  this.pl = pl;
+              }
+
+              /** Показывает форму с небольшой задержкой (по умолчанию 5 тиков), чтобы формы не конфликтовали. */
+              void show(Player p, FormWindow w, H h) {
+                  final UUID id = p.getUniqueId();
+                  final int token = ++seq;
+                  tokens.put(id, token);
+                  pend.remove(id);
+                  try {
+                      pl.getServer().getScheduler().scheduleDelayedTask(pl, () -> {
+                          Integer cur = tokens.get(id);
+                          if (cur == null || cur != token || !p.isOnline()) {
+                              return;
+                          }
+                          openNow(p, w, h);
+                      }, Math.max(1, pl.formDelayTicks));
+                  } catch (Throwable t) {
+                      openNow(p, w, h);
+                  }
+              }
+
+              private void openNow(Player p, FormWindow w, H h) {
+                  try {
+                      int id = p.showFormWindow(w);
+                      pend.put(p.getUniqueId(), new Pend(id, h));
+                  } catch (Throwable ignored) {
+                      // форма не показалась
+                  }
+              }
+
+              @EventHandler
+              public void onForm(PlayerFormRespondedEvent e) {
+                  Player p = e.getPlayer();
+                  Pend pd = pend.get(p.getUniqueId());
+                  if (pd == null || pd.id != e.getFormID()) {
+                      return;
+                  }
+                  pend.remove(p.getUniqueId());
+                  FormResponse r = e.wasClosed() ? null : e.getResponse();
+                  try {
+                      pd.h.on(p, r);
+                  } catch (Throwable ignored) {
+                      // ошибки внутри форм игроку не показываем
+                  }
+              }
+
+              @EventHandler
+              public void onQuit(PlayerQuitEvent e) {
+                  pend.remove(e.getPlayer().getUniqueId());
+                  tokens.remove(e.getPlayer().getUniqueId());
+              }
+
+              private Player online(UUID id) {
+                  Player p = pl.getServer().getOnlinePlayers().get(id);
+                  return p != null && p.isOnline() ? p : null;
+              }
+
+              private static ElementButton btn(String text) {
+                  return new ElementButton("\u00a7l" + text);
+              }
+
+              private static ElementButton btn(String text, String iconPath) {
+                  return new ElementButton("\u00a7l" + text,
+                          new ElementButtonImageData(ElementButtonImageData.IMAGE_DATA_TYPE_PATH, iconPath));
+              }
+
+              // ------------------------------------------------------------ главное меню
+
+              void openMain(Player p, Player t) {
+                  final UUID tid = t.getUniqueId();
+                  final List<String> acts = new ArrayList<>();
+                  FormWindowSimple f = new FormWindowSimple("\u00a7lВзаимодействие с " + t.getName(), "Выберите действие:");
+
+                  f.addButton(btn("Написать сообщение"));
+                  acts.add("msg");
+
+                  if (pl.integr.areFriends(p, t)) {
+                      f.addButton(btn("Вы друзья"));
+                      acts.add("friend_done");
+                  } else {
+                      f.addButton(btn("Добавить в друзья"));
+                      acts.add("friend");
+                  }
+
+                  if (pl.trade.incoming(p, t)) {
+                      f.addButton(btn("Принять обмен от " + t.getName()));
+                      acts.add("trade_accept");
+                  } else if (pl.trade.outgoing(p, t)) {
+                      f.addButton(btn("Отменить предложение обмена"));
+                      acts.add("trade_cancel");
+                  } else {
+                      f.addButton(btn("Предложить обмен"));
+                      acts.add("trade_offer");
+                  }
+
+                  f.addButton(btn("Пригласить в клан"));
+                  acts.add("clan");
+
+                  f.addButton(btn("Передать монеты", PackBuilder.ICON_PATH));
+                  acts.add("coins");
+
+                  f.addButton(btn("Передать клипсы", "textures/items/clips_coin"));
+                  acts.add("clips");
+
+                  show(p, f, (pp, r) -> {
+                      if (!(r instanceof FormResponseSimple)) {
+                          return;
+                      }
+                      int i = ((FormResponseSimple) r).getClickedButtonId();
+                      if (i < 0 || i >= acts.size()) {
+                          return;
+                      }
+                      Player tt = online(tid);
+                      if (tt == null) {
+                          pl.say(pp, "Игрок вышел из игры.");
+                          return;
+                      }
+                      switch (acts.get(i)) {
+                          case "msg":
+                              openMessage(pp, tt);
+                              break;
+                          case "friend":
+                              friendAction(pp, tt);
+                              break;
+                          case "friend_done":
+                              pl.say(pp, "Вы уже друзья с " + tt.getName() + ".");
+                              break;
+                          case "trade_offer":
+                              pl.trade.offer(pp, tt);
+                              break;
+                          case "trade_cancel":
+                              pl.trade.cancelOffer(pp, tt);
+                              break;
+                          case "trade_accept":
+                              pl.trade.accept(pp, tt);
+                              break;
+                          case "clan":
+                              clanAction(pp, tt);
+                              break;
+                          case "coins":
+                              openAmount(pp, tt, true);
+                              break;
+                          case "clips":
+                              openAmount(pp, tt, false);
+                              break;
+                          default:
+                              break;
+                      }
+                  });
+              }
+
+              // ------------------------------------------------------ личное сообщение
+
+              void openMessage(Player p, Player t) {
+                  final UUID tid = t.getUniqueId();
+                  FormWindowCustom f = new FormWindowCustom("\u00a7lСообщение игроку " + t.getName());
+                  f.addElement(new ElementInput("Текст сообщения (до " + pl.msgMax + " символов)", "Введите сообщение", ""));
+                  f.setSubmitButtonText("\u00a7lОтправить");
+                  show(p, f, (pp, r) -> {
+                      if (!(r instanceof FormResponseCustom)) {
+                          return;
+                      }
+                      String txt = ((FormResponseCustom) r).getInputResponse(0);
+                      Player tt = online(tid);
+                      String err = pl.msgr.send(pp, tt, txt);
+                      if (err != null) {
+                          pl.say(pp, err);
+                      }
+                  });
+              }
+
+              // ---------------------------------------------------------- друзья, клан
+
+              private void friendAction(Player p, Player t) {
+                  String r = pl.integr.friendInvite(p, t);
+                  if (r == null) {
+                      try {
+                          pl.getServer().dispatchCommand(p, "friend");
+                      } catch (Throwable ignored) {
+                          // запасной вариант не сработал
+                      }
+                      return;
+                  }
+                  if (!r.isEmpty()) {
+                      p.sendMessage(r);
+                  }
+              }
+
+              private void clanAction(Player p, Player t) {
+                  if (!pl.integr.clanCanInvite(p)) {
+                      pl.say(p, "Вы не можете пригласить в клан.");
+                      return;
+                  }
+                  String r = pl.integr.clanInvite(p, t);
+                  if (r == null) {
+                      pl.say(p, "Приглашение в клан отправлено игроку " + t.getName() + ".");
+                  } else if (Integr.UNAVAILABLE.equals(r)) {
+                      pl.say(p, "Вы не можете пригласить в клан.");
+                  } else if (!r.isEmpty()) {
+                      p.sendMessage(r);
+                  }
+              }
+
+              // ------------------------------------------------------------ переводы
+
+              void openAmount(Player p, Player t, boolean coins) {
+                  final UUID tid = t.getUniqueId();
+                  long bal = coins ? pl.integr.coinBalance(p) : pl.integr.clipBalance(p);
+                  if (bal < 0) {
+                      pl.say(p, coins ? "Монеты сейчас недоступны." : "Клипсы сейчас недоступны.");
+                      return;
+                  }
+                  FormWindowCustom f = new FormWindowCustom("\u00a7l" + (coins ? "Передача монет" : "Передача клипсов") + ": " + t.getName());
+                  f.addElement(new ElementLabel("Ваш баланс: " + Util.num(bal) + (coins ? " монет" : " клипсов")));
+                  f.addElement(new ElementInput("Сумма (от 1)", "Например: 100", ""));
+                  f.setSubmitButtonText("\u00a7lПередать");
+                  show(p, f, (pp, r) -> {
+                      if (!(r instanceof FormResponseCustom)) {
+                          return;
+                      }
+                      String raw = ((FormResponseCustom) r).getInputResponse(1);
+                      long amount = Util.parseAmount(raw);
+                      if (amount <= 0) {
+                          pl.say(pp, "Введите целое число от 1.");
+                          return;
+                      }
+                      Player tt = online(tid);
+                      if (tt == null) {
+                          pl.say(pp, "Игрок вышел из игры.");
+                          return;
+                      }
+                      if (pp.getLevel() != tt.getLevel() || pp.distance(tt) > pl.transferDistance) {
+                          pl.say(pp, "Игрок слишком далеко. Подойдите ближе.");
+                          return;
+                      }
+                      long th = coins ? pl.confirmCoins : pl.confirmClips;
+                      if (th > 0 && amount >= th) {
+                          confirmTransfer(pp, tid, coins, amount);
+                      } else {
+                          doTransfer(pp, tid, coins, amount);
+                      }
+                  });
+              }
+
+              private void confirmTransfer(Player p, UUID tid, boolean coins, long amount) {
+                  Player t = online(tid);
+                  if (t == null) {
+                      return;
+                  }
+                  String what = Util.num(amount) + (coins ? " монет" : " клипсов");
+                  FormWindowModal f = new FormWindowModal("\u00a7lПодтверждение",
+                          "Передать " + what + " игроку " + t.getName() + "?\nОтменить передачу будет нельзя.",
+                          "\u00a7lПередать", "\u00a7lОтмена");
+                  show(p, f, (pp, r) -> {
+                      if (r instanceof FormResponseModal && ((FormResponseModal) r).getClickedButtonId() == 0) {
+                          doTransfer(pp, tid, coins, amount);
+                      }
+                  });
+              }
+
+              private void doTransfer(Player p, UUID tid, boolean coins, long amount) {
+                  Player t = online(tid);
+                  if (t == null) {
+                      pl.say(p, "Игрок вышел из игры.");
+                      return;
+                  }
+                  if (p.getLevel() != t.getLevel() || p.distance(t) > pl.transferDistance + 2) {
+                      pl.say(p, "Игрок слишком далеко. Подойдите ближе.");
+                      return;
+                  }
+                  String res = coins ? pl.integr.coinTransfer(p, t, amount) : pl.integr.clipTransfer(p, t, amount);
+                  String unit = coins ? " монет" : " клипсов";
+                  switch (res) {
+                      case "OK":
+                          pl.say(p, "\u00a7aВы передали " + Util.num(amount) + unit + " игроку " + t.getName() + ".");
+                          pl.say(t, "\u00a7a" + p.getName() + " передал вам " + Util.num(amount) + unit + ".");
+                          String line = "[" + (coins ? "монеты" : "клипсы") + "] " + p.getName() + " -> " + t.getName() + ": " + amount;
+                          pl.store.log(line);
+                          if (pl.transferLog) {
+                              pl.getLogger().info(line);
+                          }
+                          break;
+                      case "NOT_ENOUGH":
+                          pl.say(p, "Недостаточно " + (coins ? "монет." : "клипсов."));
+                          break;
+                      case "OVER_LIMIT":
+                          pl.say(p, "Получатель не может принять столько.");
+                          break;
+                      default:
+                          pl.say(p, "Передача сейчас недоступна.");
+                          break;
+                  }
+              }
+          }
+          ECLIPS_EOF
+          mkdir -p src/main/java/ru/eclips/interact
+          cat > src/main/java/ru/eclips/interact/TradeManager.java <<'ECLIPS_EOF'
+          package ru.eclips.interact;
+
+          import cn.nukkit.Player;
+          import cn.nukkit.block.Block;
+          import cn.nukkit.event.EventHandler;
+          import cn.nukkit.event.EventPriority;
+          import cn.nukkit.event.Listener;
+          import cn.nukkit.event.inventory.InventoryCloseEvent;
+          import cn.nukkit.event.inventory.InventoryTransactionEvent;
+          import cn.nukkit.event.player.PlayerDeathEvent;
+          import cn.nukkit.event.player.PlayerJoinEvent;
+          import cn.nukkit.event.player.PlayerQuitEvent;
+          import cn.nukkit.inventory.ContainerInventory;
+          import cn.nukkit.inventory.Inventory;
+          import cn.nukkit.inventory.InventoryHolder;
+          import cn.nukkit.inventory.InventoryType;
+          import cn.nukkit.inventory.PlayerInventory;
+          import cn.nukkit.inventory.transaction.InventoryTransaction;
+          import cn.nukkit.inventory.transaction.action.InventoryAction;
+          import cn.nukkit.inventory.transaction.action.SlotChangeAction;
+          import cn.nukkit.item.Item;
+          import cn.nukkit.level.Level;
+          import cn.nukkit.math.Vector3;
+          import cn.nukkit.nbt.NBTIO;
+          import cn.nukkit.nbt.tag.CompoundTag;
+          import cn.nukkit.network.protocol.BlockEntityDataPacket;
+
+          import java.nio.ByteOrder;
+          import java.util.ArrayList;
+          import java.util.HashMap;
+          import java.util.LinkedHashSet;
+          import java.util.List;
+          import java.util.Map;
+          import java.util.Set;
+          import java.util.UUID;
+
+          /**
+           * Обмен предметами через виртуальный сундук.
+           * Сверху ваши предметы, ниже предметы партнёра (только просмотр), в последнем ряду кнопки.
+           */
+          final class TradeManager implements Listener {
+
+              // ------------------------------------------------------------ структуры
+
+              private static final class Req {
+                  final UUID from;
+                  final UUID to;
+                  final long expires;
+
+                  Req(UUID from, UUID to, long expires) {
+                      this.from = from;
+                      this.to = to;
+                      this.expires = expires;
+                  }
+              }
+
+              static final class Holder extends Vector3 implements InventoryHolder {
+                  Inventory inv;
+
+                  Holder(int x, int y, int z) {
+                      super(x, y, z);
+                  }
+
+                  @Override
+                  public Inventory getInventory() {
+                      return inv;
+                  }
+              }
+
+              static final class Menu extends ContainerInventory {
+                  Menu(Holder h, InventoryType type) {
+                      super(h, type);
+                  }
+              }
+
+              private static final class Side {
+                  final Player p;
+                  final UUID id;
+                  final String name;
+                  Menu menu;
+                  Level level;
+                  int x;
+                  int y;
+                  int z;
+                  boolean conf;
+                  boolean opened;
+                  Item[] last;
+                  long lastClick;
+
+                  Side(Player p) {
+                      this.p = p;
+                      this.id = p.getUniqueId();
+                      this.name = p.getName();
+                  }
+              }
+
+              private static final class Session {
+                  final String id = UUID.randomUUID().toString();
+                  final Side a;
+                  final Side b;
+                  boolean ending;
+                  boolean ready;
+                  boolean dirty;
+                  long created = System.currentTimeMillis();
+                  long changed = System.currentTimeMillis();
+                  long lastJournal;
+
+                  Session(Side a, Side b) {
+                      this.a = a;
+                      this.b = b;
+                  }
+
+                  Side of(UUID id) {
+                      if (a.id.equals(id)) {
+                          return a;
+                      }
+                      if (b.id.equals(id)) {
+                          return b;
+                      }
+                      return null;
+                  }
+
+                  Side other(Side s) {
+                      return s == a ? b : a;
+                  }
+              }
+
+              // --------------------------------------------------------------- поля
+
+              private final InteractPlugin pl;
+              private final Map<String, Req> requests = new HashMap<>();
+              private final Map<UUID, Session> sessions = new HashMap<>();
+              private final Set<Session> all = new LinkedHashSet<>();
+
+              private final boolean big;
+              private final int size;
+              private final int[] mine;
+              private final int[] theirs;
+              private final int[] dividers;
+              private final int cancelSlot;
+              private final int myStatusSlot;
+              private final int confirmSlot;
+              private final int theirStatusSlot;
+              private final int infoSlot;
+              private final int base;
+
+              TradeManager(InteractPlugin pl) {
+                  this.pl = pl;
+                  this.big = pl.tradeSize == 54;
+                  if (big) {
+                      size = 54;
+                      mine = range(0, 18);
+                      dividers = range(18, 27);
+                      theirs = range(27, 45);
+                      base = 45;
+                  } else {
+                      size = 27;
+                      mine = range(0, 9);
+                      dividers = new int[0];
+                      theirs = range(9, 18);
+                      base = 18;
+                  }
+                  cancelSlot = base;
+                  myStatusSlot = base + 2;
+                  confirmSlot = base + 4;
+                  theirStatusSlot = base + 6;
+                  infoSlot = base + 8;
+              }
+
+              private static int[] range(int from, int toExclusive) {
+                  int[] r = new int[toExclusive - from];
+                  for (int i = 0; i < r.length; i++) {
+                      r[i] = from + i;
+                  }
+                  return r;
+              }
+
+              private static boolean has(int[] arr, int v) {
+                  for (int x : arr) {
+                      if (x == v) {
+                          return true;
+                      }
+                  }
+                  return false;
+              }
+
+              private boolean isControl(int slot) {
+                  return slot >= base && slot < size;
+              }
+
+              private static String key(UUID from, UUID to) {
+                  return from + ">" + to;
+              }
+
+              // ---------------------------------------------------- предложения обмена
+
+              boolean incoming(Player viewer, Player target) {
+                  Req r = requests.get(key(target.getUniqueId(), viewer.getUniqueId()));
+                  return r != null && r.expires > System.currentTimeMillis();
+              }
+
+              boolean outgoing(Player viewer, Player target) {
+                  Req r = requests.get(key(viewer.getUniqueId(), target.getUniqueId()));
+                  return r != null && r.expires > System.currentTimeMillis();
+              }
+
+              private String precheck(Player a, Player b) {
+                  if (a == null || b == null || !a.isOnline() || !b.isOnline()) {
+                      return "Игрок вышел из игры.";
+                  }
+                  if (sessions.containsKey(a.getUniqueId())) {
+                      return "Вы уже участвуете в обмене.";
+                  }
+                  if (sessions.containsKey(b.getUniqueId())) {
+                      return b.getName() + " сейчас занят обменом.";
+                  }
+                  if (a.getLevel() != b.getLevel() || a.distance(b) > pl.tradeDistance) {
+                      return "Игрок слишком далеко. Подойдите ближе.";
+                  }
+                  if (a.isSpectator() || b.isSpectator() || !a.isAlive() || !b.isAlive()) {
+                      return "Сейчас обмен невозможен.";
+                  }
+                  if (!pl.tradeCreative && (a.isCreative() || b.isCreative())) {
+                      return "В творческом режиме обмен недоступен.";
+                  }
+                  return null;
+              }
+
+              void offer(Player from, Player to) {
+                  String err = precheck(from, to);
+                  if (err != null) {
+                      pl.say(from, err);
+                      return;
+                  }
+                  UUID fid = from.getUniqueId();
+                  requests.values().removeIf(r -> r.from.equals(fid));
+                  requests.put(key(fid, to.getUniqueId()),
+                          new Req(fid, to.getUniqueId(), System.currentTimeMillis() + pl.reqSeconds * 1000L));
+                  pl.say(from, "Предложение обмена отправлено игроку " + to.getName() + ". Оно действует " + pl.reqSeconds + " сек.");
+                  to.sendMessage("\u00a7l\u00a76[Обмен] \u00a7r\u00a7e" + from.getName()
+                          + " предложил вам обмен. Примите его в меню действий с игроком: присядьте и коснитесь "
+                          + from.getName() + ".");
+              }
+
+              void cancelOffer(Player from, Player to) {
+                  if (requests.remove(key(from.getUniqueId(), to.getUniqueId())) != null) {
+                      pl.say(from, "Предложение обмена отменено.");
+                  }
+              }
+
+              void accept(Player acceptor, Player offerer) {
+                  Req r = requests.get(key(offerer.getUniqueId(), acceptor.getUniqueId()));
+                  if (r == null || r.expires < System.currentTimeMillis()) {
+                      requests.remove(key(offerer.getUniqueId(), acceptor.getUniqueId()));
+                      pl.say(acceptor, "Предложение обмена уже недействительно.");
+                      return;
+                  }
+                  String err = precheck(acceptor, offerer);
+                  if (err != null) {
+                      pl.say(acceptor, err);
+                      return;
+                  }
+                  requests.remove(key(offerer.getUniqueId(), acceptor.getUniqueId()));
+                  requests.remove(key(acceptor.getUniqueId(), offerer.getUniqueId()));
+                  start(offerer, acceptor);
+              }
+
+              // ------------------------------------------------------------ старт
+
+              private void start(Player pa, Player pb) {
+                  try {
+                      final Session s = new Session(new Side(pa), new Side(pb));
+                      sessions.put(s.a.id, s);
+                      sessions.put(s.b.id, s);
+                      all.add(s);
+                      prepare(s, s.a);
+                      prepare(s, s.b);
+                      pa.sendMessage("\u00a7e\u00a7lОбмен с " + pb.getName() + " начался. Положите предметы и подтвердите обмен.");
+                      pb.sendMessage("\u00a7e\u00a7lОбмен с " + pa.getName() + " начался. Положите предметы и подтвердите обмен.");
+                      pl.getServer().getScheduler().scheduleDelayedTask(pl, () -> openSide(s, s.a), 4);
+                      pl.getServer().getScheduler().scheduleDelayedTask(pl, () -> openSide(s, s.b), 4);
+                  } catch (Throwable t) {
+                      Session s = sessions.get(pa.getUniqueId());
+                      if (s != null) {
+                          cancel(s, "Не удалось открыть окно обмена.", "Не удалось открыть окно обмена.");
+                      }
+                  }
+              }
+
+              private void prepare(Session s, Side sd) {
+                  Player p = sd.p;
+                  sd.level = p.getLevel();
+                  sd.x = p.getFloorX();
+                  sd.z = p.getFloorZ();
+                  int y = p.getFloorY() + 3;
+                  if (y > 250) {
+                      y = Math.max(1, p.getFloorY() - 3);
+                  }
+                  sd.y = y;
+                  Holder h = new Holder(sd.x, sd.y, sd.z);
+                  Menu m = new Menu(h, big ? InventoryType.DOUBLE_CHEST : InventoryType.CHEST);
+                  h.inv = m;
+                  sd.menu = m;
+                  sd.last = new Item[mine.length];
+                  Item filler = filler();
+                  for (int slot : dividers) {
+                      m.setItem(slot, filler.clone(), false);
+                  }
+                  for (int slot = base; slot < size; slot++) {
+                      m.setItem(slot, filler.clone(), false);
+                  }
+                  renderControlsFor(s, sd);
+                  sendFake(sd, "\u00a7lОбмен с " + s.other(sd).name);
+              }
+
+              private void sendFake(Side sd, String title) {
+                  try {
+                      fakeChest(sd, sd.x, title, big ? sd.x + 1 : 0, true);
+                      if (big) {
+                          fakeChest(sd, sd.x + 1, title, sd.x, false);
+                      }
+                  } catch (Throwable ignored) {
+                      // откроется как есть или отменится по таймауту
+                  }
+              }
+
+              private void fakeChest(Side sd, int x, String title, int pairX, boolean lead) throws Exception {
+                  Block b = Block.get(54, 2);
+                  b.x = x;
+                  b.y = sd.y;
+                  b.z = sd.z;
+                  b.level = sd.level;
+                  sd.level.sendBlocks(new Player[]{sd.p}, new Vector3[]{b});
+                  CompoundTag nbt = new CompoundTag()
+                          .putString("id", "Chest")
+                          .putInt("x", x)
+                          .putInt("y", sd.y)
+                          .putInt("z", sd.z)
+                          .putString("CustomName", title);
+                  if (big) {
+                      nbt.putInt("pairx", pairX);
+                      nbt.putInt("pairz", sd.z);
+                      nbt.putBoolean("pairlead", lead);
+                  }
+                  BlockEntityDataPacket pk = new BlockEntityDataPacket();
+                  pk.x = x;
+                  pk.y = sd.y;
+                  pk.z = sd.z;
+                  pk.namedTag = NBTIO.write(nbt, ByteOrder.LITTLE_ENDIAN, true);
+                  sd.p.dataPacket(pk);
+              }
+
+              private void restoreBlocks(Side sd) {
+                  try {
+                      if (sd.p.isOnline() && sd.level != null && sd.p.getLevel() == sd.level) {
+                          List<Vector3> list = new ArrayList<>();
+                          list.add(new Vector3(sd.x, sd.y, sd.z));
+                          if (big) {
+                              list.add(new Vector3(sd.x + 1, sd.y, sd.z));
+                          }
+                          sd.level.sendBlocks(new Player[]{sd.p}, list.toArray(new Vector3[0]));
+                      }
+                  } catch (Throwable ignored) {
+                      // клиент сам обновит блоки при перезаходе в чанк
+                  }
+              }
+
+              private void openSide(Session s, Side sd) {
+                  if (s.ending || !sd.p.isOnline()) {
+                      return;
+                  }
+                  try {
+                      int id = sd.p.addWindow(sd.menu);
+                      if (id < 0) {
+                          cancel(s, "Не удалось открыть окно обмена.", "Не удалось открыть окно обмена.");
+                          return;
+                      }
+                      sd.opened = true;
+                      if (s.a.opened && s.b.opened) {
+                          s.ready = true;
+                          s.changed = System.currentTimeMillis();
+                          refresh(s);
+                      }
+                  } catch (Throwable t) {
+                      cancel(s, "Не удалось открыть окно обмена.", "Не удалось открыть окно обмена.");
+                  }
+              }
+
+              // --------------------------------------------------------- предметы окна
+
+              private Item filler() {
+                  return Util.named(Util.mk("gray_stained_glass_pane", "stained_glass_pane", "glass_pane", "iron_bars"), "\u00a7r");
+              }
+
+              private Item[] readMine(Side sd) {
+                  Item[] arr = new Item[mine.length];
+                  for (int i = 0; i < mine.length; i++) {
+                      Item it = sd.menu.getItem(mine[i]);
+                      arr[i] = Util.isEmpty(it) ? null : it.clone();
+                  }
+                  return arr;
+              }
+
+              private static boolean sameArr(Item[] x, Item[] y) {
+                  if (x == null || y == null || x.length != y.length) {
+                      return false;
+                  }
+                  for (int i = 0; i < x.length; i++) {
+                      if (!Util.sameItem(x[i], y[i])) {
+                          return false;
+                      }
+                  }
+                  return true;
+              }
+
+              private static boolean emptyArr(Item[] x) {
+                  for (Item it : x) {
+                      if (!Util.isEmpty(it)) {
+                          return false;
+                      }
+                  }
+                  return true;
+              }
+
+              private static List<Item> listOf(Item[] x) {
+                  List<Item> l = new ArrayList<>();
+                  for (Item it : x) {
+                      if (!Util.isEmpty(it)) {
+                          l.add(it.clone());
+                      }
+                  }
+                  return l;
+              }
+
+              private void clearMine(Side sd) {
+                  for (int slot : mine) {
+                      try {
+                          sd.menu.setItem(slot, Item.get(0), false);
+                      } catch (Throwable ignored) {
+                          // окно всё равно закрывается
+                      }
+                  }
+              }
+
+              private void renderTheirs(Side viewer, Item[] offer) {
+                  for (int i = 0; i < theirs.length; i++) {
+                      Item it = i < offer.length ? offer[i] : null;
+                      try {
+                          viewer.menu.setItem(theirs[i], Util.isEmpty(it) ? Item.get(0) : it.clone(), true);
+                      } catch (Throwable ignored) {
+                          // обновится при следующем проходе
+                      }
+                  }
+              }
+
+              private void renderControls(Session s) {
+                  renderControlsFor(s, s.a);
+                  renderControlsFor(s, s.b);
+              }
+
+              private void renderControlsFor(Session s, Side me) {
+                  Side ot = s.other(me);
+                  long now = System.currentTimeMillis();
+                  long wait = pl.tradeDelayMs - (now - s.changed);
+                  Menu m = me.menu;
+                  boolean live = m.getViewers() != null && !m.getViewers().isEmpty();
+                  m.setItem(cancelSlot, Util.named(Util.mk("red_stained_glass_pane", "barrier"),
+                          "\u00a7l\u00a7cОтменить обмен", "\u00a77Вернуть предметы и закрыть окно"), live);
+                  m.setItem(myStatusSlot, me.conf
+                          ? Util.named(Util.mk("lime_stained_glass_pane", "emerald"), "\u00a7l\u00a7aВы подтвердили обмен")
+                          : Util.named(Util.mk("red_stained_glass_pane", "redstone"), "\u00a7l\u00a7cВы ещё не подтвердили"), live);
+                  m.setItem(theirStatusSlot, ot.conf
+                          ? Util.named(Util.mk("lime_stained_glass_pane", "emerald"), "\u00a7l\u00a7a" + ot.name + " подтвердил(а)")
+                          : Util.named(Util.mk("red_stained_glass_pane", "redstone"), "\u00a7l\u00a7c" + ot.name + " ещё не подтвердил(а)"), live);
+                  Item confirm;
+                  if (me.conf) {
+                      confirm = Util.named(Util.mk("yellow_stained_glass_pane", "gold_nugget"),
+                              "\u00a7l\u00a7eСнять подтверждение", "\u00a77Нажмите, чтобы изменить предметы");
+                  } else if (wait > 0) {
+                      confirm = Util.named(Util.mk("yellow_stained_glass_pane", "gold_nugget"),
+                              "\u00a7l\u00a7eПодождите " + ((wait + 999) / 1000) + " сек.",
+                              "\u00a77Предложение только что изменилось", "\u00a77Проверьте предметы партнёра");
+                  } else {
+                      confirm = Util.named(Util.mk("lime_stained_glass_pane", "emerald"),
+                              "\u00a7l\u00a7aПодтвердить обмен", "\u00a77Нажмите, если согласны с обменом");
+                  }
+                  m.setItem(confirmSlot, confirm, live);
+                  String[] lore = big
+                          ? new String[]{"\u00a77Верхние два ряда: ваши предметы.", "\u00a77Следующие два ряда: предметы " + ot.name + ".",
+                          "\u00a77Если предметы изменились, подтверждения сбрасываются."}
+                          : new String[]{"\u00a77Верхний ряд: ваши предметы.", "\u00a77Второй ряд: предметы " + ot.name + ".",
+                          "\u00a77Если предметы изменились, подтверждения сбрасываются."};
+                  m.setItem(infoSlot, Util.named(Util.mk("paper"), "\u00a7l\u00a7fКак это работает", lore), live);
+              }
+
+              /** Перечитывает предложения, сбрасывает подтверждения при изменениях и обновляет оба окна. */
+              private void refresh(Session s) {
+                  if (s.ending || !s.ready) {
+                      return;
+                  }
+                  Item[] oa = readMine(s.a);
+                  Item[] ob = readMine(s.b);
+                  if (!sameArr(oa, s.a.last) || !sameArr(ob, s.b.last)) {
+                      s.a.last = oa;
+                      s.b.last = ob;
+                      s.a.conf = false;
+                      s.b.conf = false;
+                      s.changed = System.currentTimeMillis();
+                      s.dirty = true;
+                  }
+                  renderTheirs(s.b, oa);
+                  renderTheirs(s.a, ob);
+                  renderControls(s);
+              }
+
+              // ------------------------------------------------------------- события
+
+              @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
+              public void onTx(InventoryTransactionEvent e) {
+                  try {
+                      InventoryTransaction tx = e.getTransaction();
+                      Player p = tx.getSource();
+                      boolean any = false;
+                      boolean illegal = false;
+                      boolean changedMine = false;
+                      boolean banned = false;
+                      int control = -1;
+                      Session s = p == null ? null : sessions.get(p.getUniqueId());
+                      Side me = s == null ? null : s.of(p.getUniqueId());
+                      for (InventoryAction act : tx.getActionList()) {
+                          if (!(act instanceof SlotChangeAction)) {
+                              continue;
+                          }
+                          SlotChangeAction sca = (SlotChangeAction) act;
+                          if (!(sca.getInventory() instanceof Menu)) {
+                              continue;
+                          }
+                          any = true;
+                          if (me == null || sca.getInventory() != me.menu) {
+                              illegal = true;
+                              continue;
+                          }
+                          int slot = sca.getSlot();
+                          if (has(mine, slot)) {
+                              Item ni = sca.getTargetItem();
+                              if (!Util.isEmpty(ni) && pl.isBanned(ni)) {
+                                  banned = true;
+                                  illegal = true;
+                              } else {
+                                  changedMine = true;
+                              }
+                          } else if (isControl(slot)) {
+                              control = slot;
+                          } else {
+                              illegal = true;
+                          }
+                      }
+                      if (!any) {
+                          return;
+                      }
+                      if (s == null || s.ending || !s.ready) {
+                          e.setCancelled(true);
+                          return;
+                      }
+                      if (banned) {
+                          pl.say(p, "Этот предмет нельзя обменивать.");
+                      }
+                      if (illegal || control >= 0) {
+                          e.setCancelled(true);
+                          if (control >= 0 && !illegal) {
+                              onControl(s, me, control);
+                          }
+                          return;
+                      }
+                      if (changedMine) {
+                          final Session fs = s;
+                          pl.getServer().getScheduler().scheduleDelayedTask(pl, () -> refresh(fs), 1);
+                      }
+                  } catch (Throwable t) {
+                      try {
+                          e.setCancelled(true);
+                      } catch (Throwable ignored) {
+                          // ничего не делаем
+                      }
+                  }
+              }
+
+              private void onControl(Session s, Side me, int slot) {
+                  long now = System.currentTimeMillis();
+                  if (now - me.lastClick < 250) {
+                      return;
+                  }
+                  me.lastClick = now;
+                  Side ot = s.other(me);
+                  if (slot == cancelSlot) {
+                      cancel(s, "Вы отменили обмен.", me.name + " отменил(а) обмен.");
+                      return;
+                  }
+                  if (slot != confirmSlot) {
+                      return;
+                  }
+                  if (me.conf) {
+                      me.conf = false;
+                      renderControls(s);
+                      return;
+                  }
+                  long wait = pl.tradeDelayMs - (now - s.changed);
+                  if (wait > 0) {
+                      pl.say(me.p, "Подождите ещё " + ((wait + 999) / 1000) + " сек.: предложение только что изменилось.");
+                      return;
+                  }
+                  if (emptyArr(readMine(me)) && emptyArr(readMine(ot))) {
+                      pl.say(me.p, "Положите хотя бы один предмет.");
+                      return;
+                  }
+                  me.conf = true;
+                  renderControls(s);
+                  pl.say(ot.p, me.name + " подтвердил(а) обмен.");
+                  if (ot.conf) {
+                      complete(s);
+                  }
+              }
+
+              @EventHandler
+              public void onClose(InventoryCloseEvent e) {
+                  try {
+                      if (!(e.getInventory() instanceof Menu)) {
+                          return;
+                      }
+                      Player p = e.getPlayer();
+                      Session s = sessions.get(p.getUniqueId());
+                      if (s == null || s.ending) {
+                          return;
+                      }
+                      Side me = s.of(p.getUniqueId());
+                      if (me == null || e.getInventory() != me.menu) {
+                          return;
+                      }
+                      cancel(s, "Вы закрыли окно обмена.", me.name + " закрыл(а) окно обмена.");
+                  } catch (Throwable ignored) {
+                      // не мешаем закрытию
+                  }
+              }
+
+              @EventHandler
+              public void onQuit(PlayerQuitEvent e) {
+                  Player p = e.getPlayer();
+                  UUID id = p.getUniqueId();
+                  requests.values().removeIf(r -> r.from.equals(id) || r.to.equals(id));
+                  Session s = sessions.get(id);
+                  if (s != null && !s.ending) {
+                      cancel(s, null, p.getName() + " вышел из игры. Обмен отменён.", null);
+                  }
+              }
+
+              @EventHandler
+              public void onDeath(PlayerDeathEvent e) {
+                  try {
+                      Player p = e.getEntity();
+                      Session s = sessions.get(p.getUniqueId());
+                      if (s != null && !s.ending) {
+                          cancel(s, "Вы погибли. Обмен отменён.", p.getName() + " погиб(ла). Обмен отменён.", p.getUniqueId());
+                      }
+                  } catch (Throwable ignored) {
+                      // не мешаем смерти
+                  }
+              }
+
+              @EventHandler
+              public void onJoin(PlayerJoinEvent e) {
+                  final Player p = e.getPlayer();
+                  pl.getServer().getScheduler().scheduleDelayedTask(pl, () -> deliver(p), 40);
+              }
+
+              /** Отдаёт игроку предметы из прерванных обменов (сбой сервера, выход во время обмена). */
+              private void deliver(Player p) {
+                  try {
+                      if (!p.isOnline() || !pl.store.hasReturns(p.getName())) {
+                          return;
+                      }
+                      int n = 0;
+                      for (String ser : pl.store.takeReturns(p.getName())) {
+                          Item it = Util.de(ser);
+                          if (it != null) {
+                              Util.give(p, it);
+                              n++;
+                          }
+                      }
+                      if (n > 0) {
+                          pl.say(p, "Вам возвращены предметы из прерванного обмена.");
+                      }
+                  } catch (Throwable ignored) {
+                      // повторим при следующем входе
+                  }
+              }
+
+              // ---------------------------------------------------------- таймер
+
+              void tick() {
+                  long now = System.currentTimeMillis();
+                  try {
+                      requests.values().removeIf(r -> r.expires < now);
+                      for (Session s : new ArrayList<>(all)) {
+                          if (s.ending) {
+                              continue;
+                          }
+                          String why = validate(s);
+                          if (why != null) {
+                              cancel(s, why, why);
+                              continue;
+                          }
+                          if (!s.ready) {
+                              if (now - s.created > 8000) {
+                                  cancel(s, "Не удалось открыть окно обмена.", "Не удалось открыть окно обмена.");
+                              }
+                              continue;
+                          }
+                          if (now - s.changed < pl.tradeDelayMs + 1200) {
+                              renderControls(s);
+                          }
+                          if (s.dirty && now - s.lastJournal >= 1000) {
+                              writeJournal(s);
+                          }
+                      }
+                  } catch (Throwable ignored) {
+                      // таймер переживёт ошибку
+                  }
+              }
+
+              private String validate(Session s) {
+                  for (Side sd : new Side[]{s.a, s.b}) {
+                      if (!sd.p.isOnline()) {
+                          return sd.name + " вышел из игры. Обмен отменён.";
+                      }
+                      if (!sd.p.isAlive()) {
+                          return "Один из игроков погиб. Обмен отменён.";
+                      }
+                      if (sd.p.getLevel() != sd.level) {
+                          return "Один из игроков сменил мир. Обмен отменён.";
+                      }
+                      if (sd.p.isSpectator() || (!pl.tradeCreative && sd.p.isCreative())) {
+                          return "Режим игры изменился. Обмен отменён.";
+                      }
+                  }
+                  if (s.a.p.distance(s.b.p) > pl.tradeDistance) {
+                      return "Вы слишком далеко друг от друга. Обмен отменён.";
+                  }
+                  return null;
+              }
+
+              private void writeJournal(Session s) {
+                  s.dirty = false;
+                  s.lastJournal = System.currentTimeMillis();
+                  try {
+                      Store.Inflight f = new Store.Inflight();
+                      f.aName = s.a.name;
+                      f.bName = s.b.name;
+                      for (Item it : listOf(readMine(s.a))) {
+                          String x = Util.ser(it);
+                          if (x != null) {
+                              f.a.add(x);
+                          }
+                      }
+                      for (Item it : listOf(readMine(s.b))) {
+                          String x = Util.ser(it);
+                          if (x != null) {
+                              f.b.add(x);
+                          }
+                      }
+                      pl.store.setInflight(s.id, f);
+                  } catch (Throwable ignored) {
+                      // журнал не критичен
+                  }
+              }
+
+              // --------------------------------------------------------- завершение
+
+              private boolean fits(Player p, List<Item> items) {
+                  try {
+                      PlayerInventory inv = p.getInventory();
+                      int n = inv.getSize();
+                      Item[] sim = new Item[n];
+                      for (int i = 0; i < n; i++) {
+                          Item it = inv.getItem(i);
+                          sim[i] = Util.isEmpty(it) ? null : it.clone();
+                      }
+                      for (Item add : items) {
+                          Item rem = add.clone();
+                          int left = rem.getCount();
+                          for (int i = 0; i < n && left > 0; i++) {
+                              Item cur = sim[i];
+                              if (cur != null && cur.equals(rem, true, true)) {
+                                  int space = cur.getMaxStackSize() - cur.getCount();
+                                  if (space > 0) {
+                                      int mv = Math.min(space, left);
+                                      cur.setCount(cur.getCount() + mv);
+                                      left -= mv;
+                                  }
+                              }
+                          }
+                          for (int i = 0; i < n && left > 0; i++) {
+                              if (sim[i] == null) {
+                                  Item c = rem.clone();
+                                  int mv = Math.min(rem.getMaxStackSize(), left);
+                                  c.setCount(mv);
+                                  sim[i] = c;
+                                  left -= mv;
+                              }
+                          }
+                          if (left > 0) {
+                              return false;
+                          }
+                      }
+                      return true;
+                  } catch (Throwable t) {
+                      return false;
+                  }
+              }
+
+              private void complete(Session s) {
+                  if (s.ending) {
+                      return;
+                  }
+                  String why = validate(s);
+                  if (why != null) {
+                      cancel(s, why, why);
+                      return;
+                  }
+                  Item[] oa = readMine(s.a);
+                  Item[] ob = readMine(s.b);
+                  if (emptyArr(oa) && emptyArr(ob)) {
+                      s.a.conf = false;
+                      s.b.conf = false;
+                      renderControls(s);
+                      return;
+                  }
+                  if (!sameArr(oa, s.a.last) || !sameArr(ob, s.b.last)) {
+                      refresh(s);
+                      return;
+                  }
+                  List<Item> la = listOf(oa);
+                  List<Item> lb = listOf(ob);
+                  if (!fits(s.b.p, la)) {
+                      noSpace(s, s.b);
+                      return;
+                  }
+                  if (!fits(s.a.p, lb)) {
+                      noSpace(s, s.a);
+                      return;
+                  }
+                  s.ending = true;
+                  clearMine(s.a);
+                  clearMine(s.b);
+                  remove(s);
+                  closeSide(s.a);
+                  closeSide(s.b);
+                  giveTo(s.b, la, false);
+                  giveTo(s.a, lb, false);
+                  s.a.p.sendMessage("\u00a7a\u00a7lОбмен с " + s.b.name + " завершён.");
+                  s.b.p.sendMessage("\u00a7a\u00a7lОбмен с " + s.a.name + " завершён.");
+                  String line = "[обмен] " + s.a.name + " <-> " + s.b.name + " | " + s.a.name + " отдал: " + describe(la)
+                          + " | " + s.b.name + " отдал: " + describe(lb);
+                  pl.store.log(line);
+                  if (pl.transferLog) {
+                      pl.getLogger().info(line);
+                  }
+              }
+
+              private static String describe(List<Item> l) {
+                  if (l.isEmpty()) {
+                      return "ничего";
+                  }
+                  StringBuilder sb = new StringBuilder();
+                  for (Item it : l) {
+                      if (sb.length() > 0) {
+                          sb.append(", ");
+                      }
+                      sb.append(it.getName()).append(" x").append(it.getCount());
+                  }
+                  return sb.toString();
+              }
+
+              private void noSpace(Session s, Side lacking) {
+                  s.a.conf = false;
+                  s.b.conf = false;
+                  renderControls(s);
+                  pl.say(lacking.p, "В вашем инвентаре не хватает места для обмена. Освободите слоты.");
+                  pl.say(s.other(lacking).p, "У " + lacking.name + " не хватает места в инвентаре. Подождите.");
+              }
+
+              /** Отмена: оба получают свои предметы обратно. */
+              private void cancel(Session s, String msgA, String msgB) {
+                  cancel(s, msgA, msgB, null);
+              }
+
+              private void cancel(Session s, String msgA, String msgB, UUID dropId) {
+                  if (s.ending) {
+                      return;
+                  }
+                  s.ending = true;
+                  List<Item> la = new ArrayList<>();
+                  List<Item> lb = new ArrayList<>();
+                  try {
+                      la = listOf(readMine(s.a));
+                      lb = listOf(readMine(s.b));
+                  } catch (Throwable ignored) {
+                      // окна ещё не было
+                  }
+                  try {
+                      clearMine(s.a);
+                      clearMine(s.b);
+                  } catch (Throwable ignored) {
+                      // продолжаем
+                  }
+                  remove(s);
+                  closeSide(s.a);
+                  closeSide(s.b);
+                  giveTo(s.a, la, s.a.id.equals(dropId));
+                  giveTo(s.b, lb, s.b.id.equals(dropId));
+                  try {
+                      if (msgA != null && s.a.p.isOnline()) {
+                          pl.say(s.a.p, "Обмен отменён. " + msgA);
+                      }
+                      if (msgB != null && s.b.p.isOnline()) {
+                          pl.say(s.b.p, "Обмен отменён. " + msgB);
+                      }
+                  } catch (Throwable ignored) {
+                      // сообщения не критичны
+                  }
+              }
+
+              private void remove(Session s) {
+                  sessions.remove(s.a.id, s);
+                  sessions.remove(s.b.id, s);
+                  all.remove(s);
+                  pl.store.removeInflight(s.id);
+              }
+
+              private void closeSide(Side sd) {
+                  try {
+                      if (sd.p.isOnline() && sd.menu != null) {
+                          sd.p.removeWindow(sd.menu);
+                      }
+                  } catch (Throwable ignored) {
+                      // окно уже закрыто
+                  }
+                  restoreBlocks(sd);
+              }
+
+              /** Выдать предметы стороне; если игрока нет, сохранить на диск до его входа. */
+              private void giveTo(Side sd, List<Item> items, boolean dropOnly) {
+                  if (items.isEmpty()) {
+                      return;
+                  }
+                  try {
+                      if (sd.p.isOnline()) {
+                          if (dropOnly) {
+                              for (Item it : items) {
+                                  sd.p.getLevel().dropItem(sd.p, it.clone());
+                              }
+                          } else {
+                              Util.giveAll(sd.p, items);
+                          }
+                          return;
+                      }
+                  } catch (Throwable ignored) {
+                      // сохраним на диск ниже
+                  }
+                  List<String> ser = new ArrayList<>();
+                  for (Item it : items) {
+                      String x = Util.ser(it);
+                      if (x != null) {
+                          ser.add(x);
+                      }
+                  }
+                  pl.store.addReturn(sd.name, ser);
+              }
+
+              /** Остановка плагина: все открытые обмены отменяются, предметы возвращаются. */
+              void shutdown() {
+                  for (Session s : new ArrayList<>(all)) {
+                      cancel(s, "Плагин выключается.", "Плагин выключается.");
+                  }
+                  requests.clear();
+              }
+          }
+          ECLIPS_EOF
+          echo 'iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAABvElEQVR4nO2XIWvDQBTHX0dF5iYCg4ky5lpZNapLReTcbETVZMTUxNREZFVFPsA+QESpHlOTLVSMUTEohFK3iEEmwoXL3Xt379JMbX8oLbmX/H/33l3eFeCvq+MSHAy8ghOXrnL2c7suxvHdGe+ps0PBBTEGOBsrimYHsIGQA5h5PxizjNfpkg2BXnQ1/3p/rX6fXl07QWgXVPN+MAY4D8vBXWI0lyWDbDY5zBc5CnGC3ayZ7xInc3lsvy+NpxMPjasBBAOvqC04MXODgUlqzHTiaVuZ3IZVzaWZ3948o7FJ3CMhhiMf3l4yyDJ8vMqAPHvMXNal3619Hp8+SQAh3y+/1SywXkSYHu4v2LEiC5jQRYhJrudH9g1htIUw2rIhKLEA1MXkmn6TrCWgVrtLCRoDUOaiBEKmXWATWQLMPIl72g44tgzOu6Ct1Auxd8FviQQQzaQNUe+AGkC6yjuibcqttC2JV/F8kdc6IpmBdbpsJQumPqAByFkQOgZCTb06ewDGgUT08+HIb2Qupx5AP5AYj2TyIUJ0MxuIamwyJwFsEDZxzY0AFISLbOZWgKYgHGMnABXEJpe/Zv/6AZ6Y533mo2xKAAAAAElFTkSuQmCC' | base64 -d > src/main/resources/eclips_coin.png
+
+      - name: Build with Maven
+        run: |
+          cd eclips-interact
+          mvn -B -q package
+
+      - name: Upload jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: EclipsInteract
+          path: eclips-interact/target/EclipsInteract.jar
